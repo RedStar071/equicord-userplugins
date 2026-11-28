@@ -70,3 +70,6 @@ export const Constants = {
       `/channels/${channelId}/messages/${messageId}/reactions/${emoji}/${user}`
   }
 };
+
+export const Alerts = { show: vi.fn() };
+export const showToast = vi.fn();

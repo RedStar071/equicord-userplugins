@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { isPluginEnabled } from '@api/PluginManager';
 import { definePluginSettings } from '@api/Settings';
 import { Button } from '@components/Button';
 import { CodeBlock } from '@components/CodeBlock';
@@ -37,6 +36,8 @@ interface ModelContext {
   registerTool(tool: WebMcpTool, options?: { signal?: AbortSignal }): unknown;
 }
 
+// Equicord marks a plugin enabled and started only after `start()` returns, so track it here.
+let running = false;
 let webMcpController: AbortController | undefined;
 let sessionApproved = false;
 let serverError: string | undefined;
@@ -63,7 +64,7 @@ const settings = definePluginSettings({
     type: OptionType.BOOLEAN,
     description: 'Register the same tools with WebMCP when the browser supports it.',
     default: true,
-    onChange: () => isPluginEnabled(PLUGIN_NAME) && registerWebMcp()
+    onChange: () => running && registerWebMcp()
   },
   allowActions: {
     type: OptionType.BOOLEAN,
@@ -139,10 +140,10 @@ const mcpTools = () =>
   }));
 
 async function restartServer() {
-  if (IS_WEB || !isPluginEnabled(PLUGIN_NAME)) return;
+  if (IS_WEB || !running) return;
   await Native.stopServer();
   serverError = undefined;
-  if (!settings.store.mcpServer) return;
+  if (!running || !settings.store.mcpServer) return;
   const res = await Native.startServer(settings.store.port, settings.store.token, mcpTools());
   if (res.ok) return logger.info(`MCP server listening on 127.0.0.1:${settings.store.port}`);
   serverError = res.error;
@@ -234,12 +235,14 @@ export default definePlugin({
   runTool,
 
   start() {
+    running = true;
     settings.store.token ||= newToken();
     restartServer();
     registerWebMcp();
   },
 
   stop() {
+    running = false;
     if (!IS_WEB) Native.stopServer();
     webMcpController?.abort();
     webMcpController = undefined;

@@ -8,6 +8,8 @@ import { timingSafeEqual } from 'node:crypto';
 import type { IpcMainInvokeEvent, WebContents } from 'electron';
 import { createServer, IncomingMessage, Server, ServerResponse } from 'node:http';
 
+import { clip, createLog, type LogLevel } from './log';
+
 const MODERN = '2026-07-28';
 const LEGACY = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const SUPPORTED = [MODERN, ...LEGACY];
@@ -33,6 +35,15 @@ interface RpcRequest {
   params?: Record<string, unknown>;
 }
 
+interface RequestInfo {
+  era?: string;
+  method?: string;
+  tool?: string;
+  argKeys?: string;
+  code?: number;
+  reason?: string;
+}
+
 class RpcError extends Error {
   constructor(
     readonly code: number,
@@ -46,6 +57,16 @@ class RpcError extends Error {
 
 let server: Server | undefined;
 let bridge: { sender: WebContents; token: Buffer; tools: McpTool[] } | undefined;
+const log = createLog('server');
+const requests = new WeakMap<ServerResponse, RequestInfo>();
+
+export const getLogs = () => log.list();
+export const clearLogs = () => log.clear();
+
+function failStart(error: string) {
+  log.error(`Did not start: ${error}`);
+  return Promise.resolve({ ok: false as const, error });
+}
 
 export function startServer(
   e: IpcMainInvokeEvent,
@@ -54,10 +75,9 @@ export function startServer(
   tools: unknown
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   stopServer();
-  if (typeof port !== 'number' || !Number.isInteger(port) || port < 1024 || port > 65535)
-    return Promise.resolve({ ok: false, error: 'Port must be between 1024 and 65535.' });
-  if (typeof token !== 'string' || token.length < 32) return Promise.resolve({ ok: false, error: 'Token is too short.' });
-  if (!Array.isArray(tools) || !tools.every((t) => typeof t?.name === 'string')) return Promise.resolve({ ok: false, error: 'Invalid tool list.' });
+  if (typeof port !== 'number' || !Number.isInteger(port) || port < 1024 || port > 65535) return failStart('Port must be between 1024 and 65535.');
+  if (typeof token !== 'string' || token.length < 32) return failStart('Token is too short.');
+  if (!Array.isArray(tools) || !tools.every((t) => typeof t?.name === 'string')) return failStart('Invalid tool list.');
 
   bridge = { sender: e.sender, token: Buffer.from(token), tools };
   const instance = createServer((req, res) => void handle(req, res));
@@ -66,16 +86,21 @@ export function startServer(
   return new Promise((resolve) => {
     instance.once('error', (err: NodeJS.ErrnoException) => {
       if (server === instance) server = undefined;
+      log.error(`Could not listen on 127.0.0.1:${port}: ${err.code ?? err.message}`);
       resolve({
         ok: false,
         error: err.code === 'EADDRINUSE' ? `Port ${port} is already in use.` : 'Could not start the MCP server.'
       });
     });
-    instance.listen(port, '127.0.0.1', () => resolve({ ok: true }));
+    instance.listen(port, '127.0.0.1', () => {
+      log.info(`Listening on http://127.0.0.1:${port}/mcp with ${tools.length} tools.`);
+      resolve({ ok: true });
+    });
   });
 }
 
 export function stopServer() {
+  if (server) log.info('Stopped.');
   server?.closeAllConnections();
   server?.close();
   server = undefined;
@@ -83,6 +108,9 @@ export function stopServer() {
 }
 
 function send(res: ServerResponse, status: number, body?: object, headers: Record<string, string> = {}) {
+  const error = (body as { error?: { code: number; message: string } } | undefined)?.error;
+  const info = requests.get(res);
+  if (info && error) Object.assign(info, { code: error.code, reason: error.message });
   if (body) headers['Content-Type'] = 'application/json';
   res.writeHead(status, headers).end(body && JSON.stringify(body));
 }
@@ -197,7 +225,23 @@ async function dispatch(msg: RpcRequest, modern: boolean): Promise<object> {
   }
 }
 
+// One line per request. See the privacy note in log.ts: only the method, tool name, argument keys, status, and error message.
+function logRequest(req: IncomingMessage, res: ServerResponse, info: RequestInfo, started: number) {
+  const done = res.writableFinished;
+  const what = [req.method, info.method, info.tool, info.argKeys !== undefined && `{${info.argKeys}}`, info.era && `(${info.era})`];
+  const outcome = done ? `${res.statusCode}` : 'client disconnected';
+  const level: LogLevel =
+    (done && res.statusCode >= 500) || info.code === -32603 ? 'error' : !done || res.statusCode >= 400 || info.reason ? 'warn' : 'info';
+  log[level](
+    `${what.filter(Boolean).join(' ')} → ${outcome} in ${Math.round(performance.now() - started)} ms${info.reason ? `: ${info.reason}` : ''}`
+  );
+}
+
 async function handle(req: IncomingMessage, res: ServerResponse) {
+  const info: RequestInfo = {};
+  const started = performance.now();
+  requests.set(res, info);
+  res.once('close', () => logRequest(req, res, info, started));
   if (req.url?.split('?')[0] !== '/mcp') return send(res, 404);
   const origin = header(req, 'origin');
   if (origin && !LOCAL_ORIGIN.test(origin)) return send(res, 403, errorBody(null, -32600, 'Origin not allowed.'));
@@ -215,10 +259,22 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return send(res, 400, errorBody(null, -32700, 'Parse error.'));
   }
   if (!isRequest(msg)) return send(res, 400, errorBody(null, -32600, 'Invalid request.'));
-  if (msg.id === undefined) return send(res, 202);
-
   const version = header(req, 'mcp-protocol-version');
   const modern = version === MODERN;
+  const args = msg.params?.arguments;
+  info.method = clip(msg.method);
+  info.era = modern ? 'modern' : !version ? 'legacy' : SUPPORTED.includes(version) ? `legacy ${version}` : `unsupported ${clip(version, 32)}`;
+  if (msg.method === 'tools/call') {
+    info.tool = clip(msg.params?.name);
+    // Keys only: argument values can hold message contents.
+    if (args && typeof args === 'object')
+      info.argKeys = Object.keys(args)
+        .slice(0, 10)
+        .map((key) => clip(key, 32))
+        .join(', ');
+  }
+  if (msg.id === undefined) return send(res, 202);
+
   try {
     if (version && !SUPPORTED.includes(version))
       throw new RpcError(-32022, 'Unsupported protocol version', 400, {
@@ -227,6 +283,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       });
     if (modern) validateModernHeaders(req, msg);
     const result = await dispatch(msg, modern);
+    if ((result as { isError?: boolean }).isError) info.reason = 'the tool returned an error';
     send(res, 200, {
       jsonrpc: '2.0',
       id: msg.id,

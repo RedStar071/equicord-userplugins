@@ -14,6 +14,7 @@ import { Logger } from '@utils/Logger';
 import definePlugin, { OptionType, PluginNative } from '@utils/types';
 import { Alerts, showToast } from '@webpack/common';
 
+import { LogPanel, pluginLog } from './LogPanel';
 import { type Args, type Tool, ToolError, tools } from './tools';
 
 const PLUGIN_NAME = 'AgentBridge';
@@ -83,9 +84,9 @@ const settings = definePluginSettings({
   }
 });
 
-function confirmAction(tool: Tool, summary: string) {
-  if (sessionApproved || !settings.store.confirmActions) return Promise.resolve(true);
-  return new Promise<boolean>((resolve) =>
+async function confirmAction(tool: Tool, summary: string) {
+  if (sessionApproved || !settings.store.confirmActions) return true;
+  const allowed = await new Promise<boolean>((resolve) =>
     Alerts.show({
       title: `An agent wants to: ${tool.title}`,
       body: <Paragraph style={{ whiteSpace: 'pre-wrap' }}>{summary}</Paragraph>,
@@ -98,6 +99,8 @@ function confirmAction(tool: Tool, summary: string) {
       onCloseCallback: () => resolve(false)
     })
   );
+  pluginLog.info(`${allowed ? 'Allowed' : 'Denied'} ${tool.name}${allowed && sessionApproved ? ' until restart' : ''}.`);
+  return allowed;
 }
 
 function errorMessage(err: unknown) {
@@ -120,7 +123,9 @@ async function runTool(name: string, args: Args) {
     const data = await tool.run(args);
     return { isError: false, text: JSON.stringify(data, null, 2), data };
   } catch (err) {
-    return { isError: true, text: errorMessage(err) };
+    const text = errorMessage(err);
+    pluginLog.warn(`${name} failed: ${text}`);
+    return { isError: true, text };
   }
 }
 
@@ -142,10 +147,11 @@ async function restartServer() {
   if (IS_WEB || !isPluginEnabled(PLUGIN_NAME)) return;
   await Native.stopServer();
   serverError = undefined;
-  if (!settings.store.mcpServer) return;
+  if (!settings.store.mcpServer) return pluginLog.info('Skipped starting the MCP server because its setting is off.');
   const res = await Native.startServer(settings.store.port, settings.store.token, mcpTools());
-  if (res.ok) return logger.info(`MCP server listening on 127.0.0.1:${settings.store.port}`);
+  if (res.ok) return pluginLog.info(`MCP server listening on 127.0.0.1:${settings.store.port}.`);
   serverError = res.error;
+  pluginLog.error(`The MCP server did not start: ${res.error}`);
   showToast({ text: `AgentBridge: ${res.error}`, variant: 'critical' });
 }
 
@@ -230,7 +236,12 @@ export default definePlugin({
   description: 'Lets AI agents use Discord as you through a local MCP server and WebMCP, with approval prompts for actions.',
   authors: [{ name: 'RedStar071', id: 0n }],
   settings,
-  settingsAboutComponent: SettingsAbout,
+  settingsAboutComponent: () => (
+    <>
+      <SettingsAbout />
+      <LogPanel />
+    </>
+  ),
   runTool,
 
   start() {

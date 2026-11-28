@@ -1,4 +1,4 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["src/native.ts", "tests/native.test.ts", "vitest.config.ts"]
+  "include": ["src/native.ts", "tests/native.test.ts", "tests/log.test.ts", "vitest.config.ts"]
 }

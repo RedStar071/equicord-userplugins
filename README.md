@@ -97,10 +97,10 @@ plugins/<name>/     one plugin per folder, named like its Equicord userplugins f
   src/              copied as is into Equicord/src/userplugins/<name>
   tests/            Vitest tests, Equicord aliases mocked in tests/mocks
   package.json      version, scripts and plugin only dependencies
-  CHANGELOG.md      written by cliff-jumper on release
+  CHANGELOG.md      written by `pnpm release`
 cli/                `pnpm userplugins`, the installer CLI (not a plugin)
 templates/plugin/   what `pnpm new-plugin` copies
-scripts/            Equicord linking and scaffolding
+scripts/            Equicord linking, scaffolding and releasing
 ```
 
 Shared tooling lives at the root: oxlint, oxfmt, TypeScript, Vitest, husky,
@@ -122,6 +122,7 @@ nano-staged and commitlint.
 | Typecheck and build inside Equicord | `pnpm equicord:check [plugin...]`      |
 | Install plugins as a user would     | `pnpm userplugins <command>`           |
 | Create a plugin                     | `pnpm new-plugin <name> [description]` |
+| Open a release pull request         | `pnpm release [plugin...]`             |
 
 Plugins import Equicord aliases such as `@webpack/common` and `@utils/types`, so
 the real typecheck runs inside an Equicord checkout with `pnpm equicord:check`.
@@ -145,13 +146,38 @@ Each plugin is versioned on its own with
 [cliff-jumper](https://github.com/favware/cliff-jumper). Only commits that touch
 the plugin folder count, so scope commits like `feat(agentBridge): ...`.
 
+Releases go through a pull request, so the version bump lands on `main` like any
+other change. Run it from an up-to-date `main` with a clean working tree:
+
 ```sh
-pnpm --filter @equicord-userplugins/agent-bridge bump
+pnpm release --dry-run    # show what would be released
+pnpm release agentBridge  # or no names: every plugin with releasable commits
 ```
 
-This bumps the version, updates the plugin `CHANGELOG.md`, and pushes a tag like
-`agentBridge@0.2.0` with a GitHub release. The release workflow then attaches
-`agentBridge.zip`, ready to extract into `userplugins`.
+A commit is releasable when it touches the plugin folder and its type shows in
+the changelog: `chore`, `ci` and `build` commits don't count.
+
+For each plugin, this runs cliff-jumper to bump `package.json` and write
+`CHANGELOG.md`, updates the plugin's other version files, and commits
+`chore(<plugin>): release <version>` on a `release/` branch. Then it pushes the
+branch and opens a pull request titled like `chore(release): agentBridge@0.2.0`.
+It needs `gh auth login` or a `GITHUB_TOKEN`. `--no-push` stops before pushing.
+
+When the pull request merges, the release workflow tags every plugin version
+that has no release yet, like `agentBridge@0.2.0`, and publishes its GitHub
+release with the changelog section as notes and `agentBridge.zip` attached,
+ready to extract into `userplugins`. Rerunning the workflow is safe.
+
+Files besides `package.json` that carry the version are listed in the plugin's
+`package.json`, and the line to update ends with an `x-release-version` comment:
+
+```json
+{ "release": { "versionFiles": ["src/native.ts"] } }
+```
+
+```ts
+const SERVER_INFO = { name: 'equicord-agent-bridge', version: '0.1.0' }; // x-release-version
+```
 
 ## Sponsor
 

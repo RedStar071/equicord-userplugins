@@ -23,6 +23,7 @@ This repository is a **pnpm monorepo of Equicord userplugins**. Each folder in
 | Installer CLI                | `pnpm userplugins <list\|install\|update\|remove>` |
 | Installer CLI tests          | `pnpm test --project cli`                          |
 | New plugin                   | `pnpm new-plugin <camelCase> [description]`        |
+| Release pull request         | `pnpm release [plugin...] [--dry-run]`             |
 
 ### Layout
 
@@ -36,6 +37,11 @@ This repository is a **pnpm monorepo of Equicord userplugins**. Each folder in
   `__PASCAL__`, `__KEBAB__` and `__DESCRIPTION__` placeholders.
 - `scripts/equicord.mjs`: `setup`, `sync`, `check` against `.equicord/` or
   `EQUICORD_DIR`. It imports its checkout helpers from `cli/src/equicord.mjs`.
+- `scripts/release.mjs` (`pnpm release`) opens the release pull request.
+  `scripts/publish-releases.mjs` runs in `.github/workflows/release.yml` on
+  every push to `main` and tags and publishes what merged. Their pure helpers
+  live in `scripts/lib/release.mjs`, tested in `scripts/tests` (Vitest project
+  `scripts`). Like `cli/`, they need no dependencies at run time.
 - `cli/`: the `pnpm userplugins` installer, a workspace package but not a
   plugin. Plain `.mjs` with JSDoc types (checked by `tsc` with `checkJs`), and
   no runtime dependencies: users run it right after cloning, and CI runs
@@ -52,9 +58,17 @@ This repository is a **pnpm monorepo of Equicord userplugins**. Each folder in
   prefix (`agentBridge@0.1.0`). The release workflow maps tags back to folders.
 - **`definePlugin({ name: '...' })` must be the first property, as a string
   literal**, and unique across Equicord. Equicord's build parses it.
-- **Only `plugins/*` are plugins.** `cli/` has no `bump` script and no release;
-  the release workflow rejects tags that don't match a `plugins/` folder. Scope
-  CLI commits as `feat(cli): ...`.
+- **Releases go through a pull request.** `pnpm release` bumps and commits on a
+  `release/` branch, and the release workflow tags `<folder>@<version>` and
+  attaches `<folder>.zip` after it merges. Never tag or create releases by hand,
+  and don't run `cliff-jumper` directly. A version only gets released when its
+  `CHANGELOG.md` has a section for it.
+- **Files besides `package.json` that carry the version** go in
+  `release.versionFiles` of the plugin's `package.json`. `pnpm release` updates
+  the version on their lines that end with `// x-release-version`.
+- **Only `plugins/*` are plugins.** `cli/` has no release; the release workflow
+  rejects tags that don't match a `plugins/` folder. Scope CLI commits as
+  `feat(cli): ...`.
 - **Scope commits by plugin folder**, like `feat(agentBridge): ...`.
   cliff-jumper only counts commits that touch the plugin.
 - **Equicord's own style rules (4 spaces, double quotes) don't apply here.**
@@ -65,8 +79,8 @@ This repository is a **pnpm monorepo of Equicord userplugins**. Each folder in
 
 - `native.ts` calls `Vencord.Plugins.plugins.AgentBridge.runTool`, so keep the
   plugin name `AgentBridge`.
-- Update `SERVER_INFO.version` in `src/native.ts` when you release, because
-  cliff-jumper only bumps `package.json`.
+- `SERVER_INFO.version` in `src/native.ts` is a declared version file, so
+  `pnpm release` updates it. Keep its `// x-release-version` comment.
 - MCP changes must keep both eras working: modern requests carry
   `MCP-Protocol-Version: 2026-07-28` plus `_meta`, legacy ones start with
   `initialize`. `tests/native.test.ts` covers both and the official SDK client.

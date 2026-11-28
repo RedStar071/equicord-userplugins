@@ -15,6 +15,7 @@
     - [Other MCP clients](#other-mcp-clients)
     - [WebMCP](#webmcp)
   - [Tools](#tools)
+    - [Bot commands and components](#bot-commands-and-components)
   - [Settings](#settings)
   - [Action safeguard](#action-safeguard)
   - [Security](#security)
@@ -27,8 +28,9 @@
 
 AgentBridge exposes your running Discord client to AI agents. The agent works
 inside your real session, so it sees what you see and acts as you: reading
-channels and DMs, searching, sending, replying, reacting, and editing or
-deleting your own messages.
+channels and DMs, searching, sending, replying, reacting, editing or deleting
+your own messages, and running bot slash commands, pressing their buttons and
+filling in their forms.
 
 - **MCP**: a Streamable HTTP server on `127.0.0.1`, available on Discord desktop
   and Equibop. It speaks MCP `2026-07-28` (stateless, `server/discover`) and the
@@ -105,20 +107,51 @@ as an origin trial, so most browsers won't have it yet.
 
 ## Tools
 
-| Tool              | Kind   | What it does                                  |
-| ----------------- | ------ | --------------------------------------------- |
-| `get_context`     | read   | Signed in user, open server and channel       |
-| `list_guilds`     | read   | Your servers                                  |
-| `list_channels`   | read   | Visible channels of a server, with `can_send` |
-| `list_dms`        | read   | DMs and group DMs, most recent first          |
-| `read_messages`   | read   | Recent messages, paging with `before`         |
-| `search_messages` | read   | Discord search in a server or a DM            |
-| `get_user`        | read   | Basic user info                               |
-| `open_channel`    | action | Navigates the client, optionally to a message |
-| `send_message`    | action | Sends a message or a reply                    |
-| `add_reaction`    | action | Reacts with a unicode emoji or `name:id`      |
-| `edit_message`    | action | Edits one of your own messages                |
-| `delete_message`  | action | Deletes one of your own messages              |
+| Tool                | Kind   | What it does                                                    |
+| ------------------- | ------ | --------------------------------------------------------------- |
+| `get_context`       | read   | Signed in user, open server and channel                         |
+| `list_guilds`       | read   | Your servers                                                    |
+| `list_channels`     | read   | Visible channels of a server, with `can_send`                   |
+| `list_dms`          | read   | DMs and group DMs, most recent first                            |
+| `read_messages`     | read   | Recent messages, paging with `before`, plus your ephemeral ones |
+| `search_messages`   | read   | Discord search in a server or a DM                              |
+| `get_user`          | read   | Basic user info                                                 |
+| `list_commands`     | read   | Slash commands usable in a channel, with their options          |
+| `wait_for_messages` | read   | Waits for new or edited messages in a channel                   |
+| `open_channel`      | action | Navigates the client, optionally to a message                   |
+| `send_message`      | action | Sends a message or a reply                                      |
+| `add_reaction`      | action | Reacts with a unicode emoji or `name:id`                        |
+| `edit_message`      | action | Edits one of your own messages                                  |
+| `delete_message`    | action | Deletes one of your own messages                                |
+| `run_command`       | action | Runs a slash command and returns the bot's reply or modal       |
+| `click_component`   | action | Presses a button or picks select menu values                    |
+| `submit_modal`      | action | Fills in and submits a modal a bot opened                       |
+
+Messages come back with full embeds, components (buttons, select menus and
+Components V2 layouts), `flags` with `ephemeral` and `loading`, the
+`application_id`, and `interaction` (who ran which command).
+
+### Bot commands and components
+
+`run_command`, `click_component` and `submit_modal` send interactions as you,
+the same way the chat bar and message buttons do. They wait up to `timeout_ms`
+(10 seconds by default, `0` to not wait) and return a `status`:
+
+| Status         | Meaning                                                           |
+| -------------- | ----------------------------------------------------------------- |
+| `responded`    | The bot replied. The reply is in `message`, ephemeral or not      |
+| `updated`      | The bot edited the message whose component you used               |
+| `modal`        | The bot opened a form. Answer it with `submit_modal` and its `id` |
+| `deferred`     | The bot is still thinking. Read the reply later                   |
+| `acknowledged` | The bot accepted the interaction but did not reply yet            |
+| `failed`       | Discord reported the interaction failed, see `error`              |
+| `no_response`  | Nothing came back before the timeout                              |
+| `sent`         | `timeout_ms` was `0`, so the tool did not wait                    |
+
+The approval prompt shows the full command line with every option, such as
+`/mod ban user:@someone (id) reason:"spam"`, because commands can do anything
+the bot allows, including bans. The log panel records the command name and
+option names, never the values.
 
 ## Settings
 
@@ -204,6 +237,16 @@ forwarded to the Discord window, where `runTool` applies the safeguard, asks for
 approval, validates the arguments and runs the tool from `tools.ts`. WebMCP
 calls go straight to `runTool`, so both transports share the same tools and the
 same checks.
+
+Commands come from the client's own command index
+(`ApplicationCommandIndexStore`), which the plugin asks the client to fetch when
+it isn't loaded, with the REST index endpoint as a fallback. Interactions are
+posted to `/interactions` through the client's `RestAPI` with your session ID
+and a nonce, and the reply is matched from the gateway events the client
+receives (`INTERACTION_*`, `MESSAGE_CREATE`, `MESSAGE_UPDATE`). The plugin keeps
+the last messages and modals the client received in memory, so ephemeral
+replies, which the REST history never returns, stay readable until the plugin
+stops.
 
 ## Development
 

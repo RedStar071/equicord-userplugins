@@ -1,7 +1,11 @@
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
 import { sendMessage } from '@utils/discord';
-import { channel, NavigationRouter, RestAPI, state } from '@webpack/common';
+import { channel, FluxDispatcher, NavigationRouter, RestAPI, resetFlux, state } from '@webpack/common';
 
+import { forgetModals, rememberModal } from '../src/interactions';
+import { forgetMessages, rememberMessage } from '../src/messages';
 import { ToolError, tools } from '../src/tools';
+import { APP, commandIndex, ephemeralPanel, INTERACTION, modalCreate, mod, NONCE, pongReply } from './fixtures';
 
 const GUILD = '100000000000000001';
 const CHANNEL = '300000000000000001';
@@ -22,7 +26,7 @@ const rawMessage = (authorId = state.me.id) => ({
   edited_timestamp: null,
   author: { id: authorId, username: 'red', global_name: 'Red' },
   attachments: [{ filename: 'a.png', url: 'https://cdn.example/a.png' }],
-  embeds: [{}],
+  embeds: [{ title: 'Hi' }],
   message_reference: { message_id: '400000000000000000' },
   reactions: [
     { emoji: { id: null, name: '🔥' }, count: 2, me: true },
@@ -31,6 +35,11 @@ const rawMessage = (authorId = state.me.id) => ({
 });
 
 beforeEach(() => {
+  resetFlux();
+  forgetMessages();
+  forgetModals();
+  state.commandIndex = { context: commandIndex };
+  state.users = new Map();
   state.canSend = true;
   state.channels = new Map([
     [CHANNEL, channel(CHANNEL)],
@@ -44,6 +53,18 @@ describe('tool definitions', () => {
   test('names are unique and schemas are objects', () => {
     expect(new Set(tools.map((t) => t.name)).size).toBe(tools.length);
     for (const t of tools) expect(t.inputSchema.type).toBe('object');
+  });
+
+  test.each([
+    ['run_command', { channel_id: CHANNEL, command: 'mod ban', options: { ban: { user: '200000000000000002' } }, timeout_ms: 0 }],
+    ['click_component', { channel_id: CHANNEL, message_id: MESSAGE, custom_id: 'settings:lang', values: ['it'] }],
+    ['submit_modal', { modal_id: '1310000000000000200', values: { 'feedback:area': ['mod'], 'feedback:subject': 'Bug' } }],
+    ['wait_for_messages', { channel_id: CHANNEL, after: MESSAGE, timeout_ms: 60_000 }],
+    ['list_commands', { channel_id: CHANNEL, query: 'ban' }]
+  ])('the %s schema is valid JSON Schema and accepts a real call', (name, args) => {
+    const validate = new AjvJsonSchemaValidator().getValidator(tool(name).inputSchema);
+    expect(validate(args)).toMatchObject({ valid: true });
+    expect(validate({ ...args, channel_id: 'general', modal_id: 'x' })).toMatchObject({ valid: false });
   });
 
   test('every action asks for confirmation except navigation', () => {
@@ -86,13 +107,20 @@ describe('read tools', () => {
       messages: [
         {
           id: MESSAGE,
+          channel_id: CHANNEL,
           author: { id: state.me.id, username: 'red', display_name: 'Red', bot: false },
           content: 'hello',
           timestamp: '2026-11-28T14:00:00.000Z',
           edited: false,
           reply_to: '400000000000000000',
+          flags: 0,
+          ephemeral: false,
+          loading: false,
+          application_id: null,
+          interaction: null,
           attachments: [{ filename: 'a.png', url: 'https://cdn.example/a.png' }],
-          embeds: 1,
+          embeds: [{ title: 'Hi', fields: [] }],
+          components: [],
           reactions: [
             { emoji: '🔥', count: 2, me: true },
             { emoji: 'wolf:500000000000000001', count: 1, me: false }
@@ -100,6 +128,25 @@ describe('read tools', () => {
         }
       ]
     });
+  });
+
+  test('read_messages adds the ephemeral messages the client holds, newest first', async () => {
+    rememberMessage(ephemeralPanel);
+    rememberMessage(pongReply);
+    RestAPI.get.mockResolvedValueOnce({ body: [pongReply, rawMessage()] });
+    const { messages } = (await tool('read_messages').run({ channel_id: CHANNEL })) as { messages: { id: string; ephemeral: boolean }[] };
+    expect(messages.map((m) => [m.id, m.ephemeral])).toEqual([
+      [ephemeralPanel.id, true],
+      [pongReply.id, false],
+      [MESSAGE, false]
+    ]);
+  });
+
+  test('read_messages leaves out ephemeral messages outside the page', async () => {
+    rememberMessage(ephemeralPanel);
+    RestAPI.get.mockResolvedValueOnce({ body: [rawMessage()] });
+    const { messages } = (await tool('read_messages').run({ channel_id: CHANNEL, before: '400000000000000055' })) as { messages: { id: string }[] };
+    expect(messages.map((m) => m.id)).toEqual([MESSAGE]);
   });
 
   test.each([
@@ -168,5 +215,180 @@ describe('action tools', () => {
     expect(NavigationRouter.transitionTo).toHaveBeenLastCalledWith(`/channels/${GUILD}/${CHANNEL}/${MESSAGE}`);
     await tool('open_channel').run({ channel_id: DM });
     expect(NavigationRouter.transitionTo).toHaveBeenLastCalledWith(`/channels/@me/${DM}`);
+  });
+});
+
+/** Answers the interaction POST like the gateway would, then lets the request return. */
+const gateway = (...events: object[]) =>
+  RestAPI.post.mockImplementationOnce(async () => {
+    for (const event of events) await FluxDispatcher.dispatch(event as never);
+    return { status: 204 };
+  });
+
+const ack = [
+  { type: 'INTERACTION_CREATE', id: INTERACTION, nonce: NONCE },
+  { type: 'INTERACTION_SUCCESS', id: INTERACTION, nonce: NONCE }
+];
+
+describe('commands', () => {
+  test('list_commands groups the channel commands by application', async () => {
+    const result = (await tool('list_commands').run({ channel_id: CHANNEL, query: 'mod' })) as { applications: object[] };
+    expect(result.applications).toEqual([
+      {
+        id: APP,
+        name: 'WolfStar Beta',
+        bot_id: APP,
+        commands: [
+          expect.objectContaining({
+            name: 'mod',
+            id: mod.id,
+            application_id: APP,
+            version: mod.version,
+            type: 'chat_input',
+            options: [
+              expect.objectContaining({
+                name: 'ban',
+                type: 'subcommand',
+                options: [
+                  expect.objectContaining({ name: 'user', type: 'user', required: true }),
+                  expect.objectContaining({ name: 'reason', type: 'string', required: false, max_length: 512 }),
+                  expect.objectContaining({ name: 'delete_days', type: 'integer', min_value: 0, max_value: 7 })
+                ]
+              }),
+              expect.objectContaining({ name: 'warn', type: 'subcommand' })
+            ]
+          })
+        ]
+      }
+    ]);
+  });
+
+  test('run_command sends the interaction and returns the reply', async () => {
+    gateway(...ack, { type: 'MESSAGE_CREATE', channelId: CHANNEL, message: pongReply });
+    const result = await tool('run_command').run({ channel_id: CHANNEL, command: '/ping' });
+    expect(RestAPI.post).toHaveBeenCalledWith({
+      url: '/interactions',
+      body: expect.objectContaining({
+        type: 2,
+        nonce: NONCE,
+        session_id: 'f3c0ffee5e551011',
+        channel_id: CHANNEL,
+        data: expect.objectContaining({ name: 'ping' })
+      })
+    });
+    expect(result).toMatchObject({
+      command: '/ping',
+      application: { id: APP, name: 'WolfStar Beta' },
+      status: 'responded',
+      interaction_id: INTERACTION,
+      message: { id: pongReply.id, embeds: [{ title: '🏓 Pong!' }], components: [{ type: 'action_row' }] }
+    });
+  });
+
+  test('run_command returns right away with timeout_ms 0', async () => {
+    expect(await tool('run_command').run({ channel_id: CHANNEL, command: 'ping', timeout_ms: 0 })).toMatchObject({ status: 'sent', nonce: NONCE });
+  });
+
+  test('run_command validates before anything is sent', async () => {
+    await expect(tool('run_command').run({ channel_id: CHANNEL, command: 'mod ban' })).rejects.toThrow('/mod ban is missing required options: user.');
+    await expect(tool('run_command').run({ channel_id: CHANNEL, command: 'ping', options: [] })).rejects.toThrow('options must be an object.');
+    expect(RestAPI.post).not.toHaveBeenCalled();
+  });
+
+  test('run_command passes on a rejected interaction', async () => {
+    RestAPI.post.mockRejectedValueOnce({ body: { message: 'Invalid Form Body' } });
+    await expect(tool('run_command').run({ channel_id: CHANNEL, command: 'ping' })).rejects.toEqual({ body: { message: 'Invalid Form Body' } });
+  });
+
+  test('run_command asks for approval with the full command', async () => {
+    state.users = new Map([['200000000000000002', { id: '200000000000000002', username: 'spammer', globalName: null, bot: false }]]);
+    expect(
+      await tool('run_command').confirm?.({ channel_id: CHANNEL, command: 'mod ban', options: { user: '<@200000000000000002>', reason: 'spam' } })
+    ).toBe('Run this command in #general in WolfStar (WolfStar Beta):\n\n/mod ban user:@spammer (200000000000000002) reason:"spam"');
+  });
+});
+
+describe('components and modals', () => {
+  test('click_component presses a button and returns the updated message', async () => {
+    rememberMessage(pongReply);
+    gateway(...ack, { type: 'MESSAGE_UPDATE', message: { ...pongReply, embeds: [{ title: 'Refreshed' }] } });
+    const result = await tool('click_component').run({ channel_id: CHANNEL, message_id: pongReply.id, custom_id: 'ping:refresh' });
+    expect(RestAPI.post).toHaveBeenCalledWith({
+      url: '/interactions',
+      body: {
+        type: 3,
+        nonce: NONCE,
+        guild_id: GUILD,
+        channel_id: CHANNEL,
+        message_flags: 0,
+        message_id: pongReply.id,
+        application_id: APP,
+        session_id: 'f3c0ffee5e551011',
+        data: { component_type: 2, custom_id: 'ping:refresh' }
+      }
+    });
+    expect(result).toMatchObject({ status: 'updated', message: { embeds: [{ title: 'Refreshed' }] } });
+  });
+
+  test('click_component picks select values on an ephemeral message and returns the modal it opens', async () => {
+    rememberMessage(ephemeralPanel);
+    gateway(modalCreate);
+    const result = await tool('click_component').run({
+      channel_id: CHANNEL,
+      message_id: ephemeralPanel.id,
+      custom_id: 'settings:lang',
+      values: ['Italiano']
+    });
+    expect(RestAPI.post).toHaveBeenCalledWith({
+      url: '/interactions',
+      body: expect.objectContaining({ message_flags: 64 | 32768, data: { component_type: 3, custom_id: 'settings:lang', values: ['it'] } })
+    });
+    expect(result).toMatchObject({ status: 'modal', modal: { id: modalCreate.id, fields: [{ custom_id: 'feedback:subject' }, {}, {}] } });
+  });
+
+  test('click_component reads messages it has not seen over REST', async () => {
+    RestAPI.get.mockResolvedValueOnce({ body: [pongReply] });
+    expect(await tool('click_component').confirm?.({ channel_id: CHANNEL, message_id: pongReply.id, custom_id: 'ping:refresh' })).toBe(
+      'Press the "Refresh" button (primary) on a message from WolfStar Beta in #general in WolfStar.'
+    );
+  });
+
+  test.each([
+    [{ custom_id: 'ping:stop' }, 'That component is disabled.'],
+    [{ custom_id: 'ping:refresh', values: ['x'] }, 'Buttons take no values. Leave values out.']
+  ])('click_component rejects %o', async (extra, message) => {
+    rememberMessage(pongReply);
+    await expect(tool('click_component').run({ channel_id: CHANNEL, message_id: pongReply.id, ...extra })).rejects.toThrow(message);
+  });
+
+  test('submit_modal sends the fields and returns the reply', async () => {
+    rememberModal(modalCreate);
+    gateway(...ack, { type: 'MESSAGE_CREATE', channelId: CHANNEL, message: { ...ephemeralPanel, interaction_metadata: { id: INTERACTION } } });
+    const result = await tool('submit_modal').run({ modal_id: modalCreate.id, values: { 'feedback:subject': 'Bug', 'feedback:area': ['mod'] } });
+    expect(RestAPI.post).toHaveBeenCalledWith({
+      url: '/interactions',
+      body: expect.objectContaining({
+        type: 5,
+        application_id: APP,
+        channel_id: CHANNEL,
+        guild_id: GUILD,
+        data: expect.objectContaining({ id: modalCreate.id, custom_id: 'feedback:modal' })
+      })
+    });
+    expect(result).toMatchObject({ status: 'responded', message: { ephemeral: true } });
+    await expect(tool('submit_modal').run({ modal_id: modalCreate.id, values: {} })).rejects.toThrow('That modal is gone or expired.');
+  });
+
+  test('submit_modal asks for approval showing what will be sent', () => {
+    rememberModal(modalCreate);
+    expect(tool('submit_modal').confirm?.({ modal_id: modalCreate.id, values: { 'feedback:subject': 'Bug', 'feedback:area': ['mod'] } })).toBe(
+      'Submit "Send feedback" from WolfStar Beta in #general in WolfStar:\n\nfeedback:subject: Bug\nfeedback:area: mod'
+    );
+  });
+
+  test('wait_for_messages returns the next message in the channel', async () => {
+    const result = tool('wait_for_messages').run({ channel_id: CHANNEL, timeout_ms: 2_000 }) as Promise<{ messages: { id: string }[] }>;
+    void FluxDispatcher.dispatch({ type: 'MESSAGE_CREATE', channelId: CHANNEL, message: pongReply });
+    expect((await result).messages.map((m) => m.id)).toEqual([pongReply.id]);
   });
 });

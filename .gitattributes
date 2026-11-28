@@ -1,0 +1,12 @@
+# Check out LF everywhere, even with core.autocrlf=true, so oxfmt --check passes on Windows.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.zip binary

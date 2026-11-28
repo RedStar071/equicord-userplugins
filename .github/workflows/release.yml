@@ -1,45 +1,41 @@
 name: release
 
+# `pnpm release` opens a pull request that bumps plugin versions. Once it merges, this tags every plugin version
+# that has no release yet and publishes it with <plugin>.zip attached. Releases made here with the workflow token
+# don't trigger other workflows, so the archive is built in the same run. Rerunning it is safe.
 on:
-  release:
-    types: [published]
+  push:
+    branches:
+      - main
+  workflow_dispatch:
 
 permissions: {}
 
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
-  package:
-    name: 📦 Attach plugin archive
+  publish:
+    name: 🚀 Publish plugin releases
     runs-on: ubuntu-latest
-    concurrency:
-      group: release-${{ github.event.release.id }}
-      cancel-in-progress: false
     permissions:
       contents: write
 
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          # The full history finds the commit that set each version, so the tag lands there
+          fetch-depth: 0
           persist-credentials: false
 
-      - name: 📦 Package plugin
-        id: package
-        # Tags look like agentBridge@0.1.0, the part before @ is the plugin folder
-        run: |
-          plugin="${TAG%@*}"
-          if [[ ! "$TAG" =~ ^[a-z][a-zA-Z0-9]*@[0-9] ]] || [[ ! -d "plugins/$plugin/src" ]]; then
-            echo "::error::Tag $TAG does not match a plugin in plugins/"
-            exit 1
-          fi
-          mkdir -p "out/$plugin"
-          cp -r "plugins/$plugin/src/." "out/$plugin/"
-          (cd out && zip -r "../$plugin.zip" "$plugin")
-          echo "archive=$plugin.zip" >> "$GITHUB_OUTPUT"
-        env:
-          TAG: ${{ github.event.release.tag_name }}
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: 24
 
-      - name: ⬆︎ Upload archive to the release
-        run: gh release upload "$TAG" "$ARCHIVE" --clobber
+      # The script only needs Node.js, Git and gh, so there is no `pnpm install`
+      - name: 🚀 Tag, publish and attach archives
+        run: node scripts/publish-releases.mjs
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
-          ARCHIVE: ${{ steps.package.outputs.archive }}
+          GH_REPO: ${{ github.repository }}

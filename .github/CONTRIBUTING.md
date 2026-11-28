@@ -102,6 +102,7 @@ Equicord users who build Equicord from source and add userplugins to
 | Copy plugins into Equicord          | `pnpm equicord:sync [folder...]`       |
 | Typecheck and build inside Equicord | `pnpm equicord:check [folder...]`      |
 | Create a plugin                     | `pnpm new-plugin <name> [description]` |
+| Open a release pull request         | `pnpm release [plugin...]`             |
 
 ### GitHub Actions security analysis
 
@@ -124,9 +125,9 @@ plugins/<folder>/     one plugin per folder, named like its Equicord userplugins
 ├── tests/            Vitest tests, Equicord aliases mocked in tests/mocks
 ├── package.json      version, scripts and plugin only dependencies
 ├── vitest.config.ts  aliases the Equicord modules the plugin imports to tests/mocks
-└── CHANGELOG.md      written by cliff-jumper on release
+└── CHANGELOG.md      written by `pnpm release`
 templates/plugin/     what `pnpm new-plugin` copies
-scripts/              Equicord linking, scaffolding and typecheck scripts (.mjs)
+scripts/              Equicord linking, scaffolding, typecheck and release scripts (.mjs)
 ```
 
 Shared dev tools live in the root `package.json`: oxlint, oxfmt, TypeScript,
@@ -295,17 +296,15 @@ If you used AI tools, end the description with the disclosure line from the
 
 ### Releases
 
-The maintainer releases each plugin on its own with
-[cliff-jumper](https://github.com/favware/cliff-jumper):
+The maintainer releases each plugin on its own. `pnpm release [plugin...]` runs
+[cliff-jumper](https://github.com/favware/cliff-jumper) to bump the version and
+write the plugin's `CHANGELOG.md`, then opens a pull request like
+`chore(release): agentBridge@0.2.0`. When it merges, the release workflow tags
+`agentBridge@0.2.0` and publishes its GitHub release with `agentBridge.zip`,
+ready to extract into `userplugins`. `pnpm release --dry-run` shows what would
+be released.
 
-```sh
-pnpm --filter @equicord-userplugins/agent-bridge bump
-```
-
-This bumps the version, updates the plugin's `CHANGELOG.md`, and pushes a tag
-like `agentBridge@0.2.0` with a GitHub release. The release workflow then
-attaches `agentBridge.zip`, ready to extract into `userplugins`. You don't need
-to bump versions in a pull request.
+You don't need to bump versions in a pull request.
 
 ## Pre-commit hooks
 

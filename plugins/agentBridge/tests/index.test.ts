@@ -10,7 +10,11 @@ const { Native, modelContext } = vi.hoisted(() => {
   return { Native: native, modelContext };
 });
 
+import { Alerts, channel, RestAPI, showToast, state } from '@webpack/common';
+
 import plugin from '../src/index';
+import { pluginLog } from '../src/LogPanel';
+import { tools } from '../src/tools';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve));
 
@@ -84,5 +88,67 @@ describe('WebMCP registration', () => {
     plugin.stop();
 
     expect(signal.aborted).toBe(true);
+  });
+});
+
+describe('action safeguard', () => {
+  const CHANNEL = '300000000000000001';
+  const MESSAGE = '400000000000000001';
+  const reaction = { channel_id: CHANNEL, message_id: MESSAGE, emoji: '🔥' };
+  const respond = (choice: 'onConfirm' | 'onCancel') =>
+    vi.mocked(Alerts.show).mockImplementation((alert: Record<string, () => void>) => alert[choice]());
+
+  beforeEach(() => {
+    Object.assign(plugin.settings.store, {
+      allowActions: true,
+      confirmActions: false,
+      pauseActions: false,
+      pauseReason: '',
+      maxActionsPerMinute: 10,
+      minActionInterval: 0
+    });
+    state.channels = new Map([[CHANNEL, channel(CHANNEL)]]);
+    pluginLog.clear();
+  });
+
+  test('while paused, every action tool is rejected before it runs and read tools keep working', async () => {
+    plugin.settings.store.pauseActions = true;
+    const results = await Promise.all(tools.map(async (t) => [t.name, (await plugin.runTool(t.name, {})).text] as const));
+    const paused = results.filter(([, text]) => text.startsWith('The user has paused agent actions.')).map(([name]) => name);
+
+    expect(paused.sort()).toEqual(['add_reaction', 'delete_message', 'edit_message', 'open_channel', 'send_message']);
+    expect(await plugin.runTool('list_guilds', {})).toMatchObject({ isError: false });
+  });
+
+  test('a denied action does not count toward the window', async () => {
+    Object.assign(plugin.settings.store, { confirmActions: true, maxActionsPerMinute: 1 });
+    respond('onCancel');
+    expect(await plugin.runTool('add_reaction', reaction)).toMatchObject({ isError: true, text: 'The user denied this action.' });
+
+    respond('onConfirm');
+    expect(await plugin.runTool('add_reaction', reaction)).toMatchObject({ isError: false });
+    expect(await plugin.runTool('add_reaction', reaction)).toMatchObject({ isError: true, text: expect.stringContaining('Rate limit') });
+  });
+
+  test.each([
+    ['HTTP 429', { status: 429, body: { message: 'You are being rate limited.', retry_after: 2 } }, 'Discord rate limited an action (HTTP 429)'],
+    ['a captcha', { status: 400, body: { captcha_key: ['captcha-required'], captcha_sitekey: 'site' } }, 'Discord asked for a captcha']
+  ])('pauses agent actions with a toast and a log entry when Discord answers with %s', async (_, discordError, reason) => {
+    vi.mocked(RestAPI.put).mockRejectedValueOnce(discordError);
+
+    expect(await plugin.runTool('add_reaction', reaction)).toMatchObject({ isError: true });
+
+    expect(plugin.settings.store).toMatchObject({ pauseActions: true, pauseReason: reason });
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining(reason), variant: 'critical' }));
+    expect(pluginLog.list()).toContainEqual(expect.objectContaining({ level: 'error', message: expect.stringContaining(reason) }));
+    expect(await plugin.runTool('add_reaction', reaction)).toMatchObject({ isError: true, text: expect.stringContaining('paused') });
+  });
+
+  test('turning the pause off clears the automatic reason', () => {
+    Object.assign(plugin.settings.store, { pauseActions: false, pauseReason: 'Discord asked for a captcha' });
+
+    plugin.settings.def.pauseActions.onChange(false);
+
+    expect(plugin.settings.store.pauseReason).toBe('');
   });
 });

@@ -14,6 +14,7 @@ import definePlugin, { OptionType, PluginNative } from '@utils/types';
 import { Alerts, showToast } from '@webpack/common';
 
 import { LogPanel, pluginLog } from './LogPanel';
+import { createSafeguard, isAction } from './safeguard';
 import { type Args, type Tool, ToolError, tools } from './tools';
 
 const PLUGIN_NAME = 'AgentBridge';
@@ -77,11 +78,52 @@ const settings = definePluginSettings({
     description: 'Ask before every action an agent takes.',
     default: true
   },
+  pauseActions: {
+    type: OptionType.BOOLEAN,
+    description:
+      'Pause agents: reject every action while read tools keep working. Turns on by itself when Discord rate limits an action or asks for a captcha.',
+    default: false,
+    onChange: (paused: boolean) => onPauseChange(paused)
+  },
+  maxActionsPerMinute: {
+    type: OptionType.NUMBER,
+    description: 'Most actions agents may take in any one minute. Further actions are rejected with the time to retry. 0 means no limit.',
+    default: 10,
+    isValid: (value: number) => (Number.isInteger(value) && value >= 0) || 'Use a whole number, 0 or more.'
+  },
+  minActionInterval: {
+    type: OptionType.NUMBER,
+    description: 'Fixed minimum gap in seconds between two actions. A sooner action waits out the rest of the gap. 0 turns it off.',
+    default: 2,
+    isValid: (value: number) => (Number.isFinite(value) && value >= 0 && value <= 60) || 'Use a number of seconds from 0 to 60.'
+  },
+  pauseReason: {
+    type: OptionType.STRING,
+    description: 'Why actions were paused automatically.',
+    default: '',
+    hidden: true
+  },
   token: {
     type: OptionType.STRING,
     description: 'Bearer token agents must send. Generated automatically.',
     default: '',
     hidden: true
+  }
+});
+
+function onPauseChange(paused: boolean) {
+  if (paused) return;
+  settings.store.pauseReason = '';
+  pluginLog.info('Agent actions resumed.');
+}
+
+const safeguard = createSafeguard({
+  limits: () => settings.store,
+  log: pluginLog,
+  pause(reason) {
+    settings.store.pauseReason = reason;
+    settings.store.pauseActions = true;
+    showToast({ text: `AgentBridge paused agent actions: ${reason}.`, variant: 'critical' });
   }
 });
 
@@ -112,16 +154,25 @@ function errorMessage(err: unknown) {
   return 'The tool failed inside Discord.';
 }
 
+/** The one gate every action passes: allowActions, then the safeguard, then approval. See safeguard.ts. */
+async function runAction(tool: Tool, args: Args) {
+  if (!settings.store.allowActions) throw new ToolError('The user has turned off agent actions. Only read tools are available.');
+  const admission = await safeguard.admit(tool.name);
+  try {
+    if (!(await confirmAction(tool, tool.confirm?.(args) ?? `${tool.title} with ${JSON.stringify(args)}`)))
+      throw new ToolError('The user denied this action.');
+  } catch (err) {
+    admission.cancel();
+    throw err;
+  }
+  return admission.run(() => tool.run(args));
+}
+
 async function runTool(name: string, args: Args) {
   const tool = tools.find((t) => t.name === name);
   try {
     if (!tool) throw new ToolError(`Unknown tool ${name}.`);
-    if (!tool.readOnly) {
-      if (!settings.store.allowActions) throw new ToolError('The user has turned off agent actions. Only read tools are available.');
-      if (!(await confirmAction(tool, tool.confirm?.(args) ?? `${tool.title} with ${JSON.stringify(args)}`)))
-        throw new ToolError('The user denied this action.');
-    }
-    const data = await tool.run(args);
+    const data = isAction(tool) ? await runAction(tool, args) : await tool.run(args);
     return { isError: false, text: JSON.stringify(data, null, 2), data };
   } catch (err) {
     const text = errorMessage(err);
@@ -138,7 +189,7 @@ const mcpTools = () =>
     inputSchema: t.inputSchema,
     annotations: {
       title: t.title,
-      readOnlyHint: t.readOnly,
+      readOnlyHint: !isAction(t),
       destructiveHint: !!t.destructive,
       openWorldHint: true
     }
@@ -173,8 +224,8 @@ function registerWebMcp() {
           description: tool.description,
           inputSchema: tool.inputSchema,
           annotations: {
-            readOnlyHint: tool.readOnly,
-            consequentialHint: !tool.readOnly,
+            readOnlyHint: !isAction(tool),
+            consequentialHint: isAction(tool),
             untrustedContentHint: !!tool.untrusted
           },
           execute: async (input) => (await runTool(tool.name, input ?? {})).text
@@ -184,6 +235,18 @@ function registerWebMcp() {
     ).catch((err) => logger.warn(`WebMCP rejected ${tool.name}`, err));
   }
   logger.info(`Registered ${tools.length} WebMCP tools`);
+}
+
+function PauseStatus() {
+  const { pauseActions, pauseReason } = settings.use(['pauseActions', 'pauseReason']);
+  if (!pauseActions) return null;
+  return (
+    <Paragraph style={{ color: 'var(--text-feedback-warning)', marginBottom: 8 }}>
+      {pauseReason
+        ? `Agent actions are paused: ${pauseReason}. Turn off "Pause agents" to resume.`
+        : 'Agent actions are paused. Read tools still work.'}
+    </Paragraph>
+  );
 }
 
 function SettingsAbout() {
@@ -239,6 +302,7 @@ export default definePlugin({
   settings,
   settingsAboutComponent: () => (
     <>
+      <PauseStatus />
       <SettingsAbout />
       <LogPanel />
     </>
@@ -258,5 +322,6 @@ export default definePlugin({
     webMcpController?.abort();
     webMcpController = undefined;
     sessionApproved = false;
+    safeguard.reset();
   }
 });

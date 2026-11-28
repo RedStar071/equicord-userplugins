@@ -2,47 +2,49 @@
 // Usage: node scripts/equicord.mjs <setup|sync|check> [plugin...]
 // Without plugin names, every folder in plugins/ is used.
 // Set EQUICORD_DIR to use your own Equicord clone instead of `.equicord/`.
-import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, readdirSync, rmSync } from 'node:fs';
+// To install plugins as a user, `pnpm userplugins` (cli/) does more: releases, updates, removal and building.
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const root = resolve(import.meta.dirname, '..');
-const pluginsDir = resolve(root, 'plugins');
-const equicord = resolve(process.env.EQUICORD_DIR ?? resolve(root, '.equicord'));
-const userplugins = resolve(equicord, 'src', 'userplugins');
-const shell = process.platform === 'win32';
+import {
+  cloneEquicord,
+  copyLocalPlugin,
+  installEquicordDependencies,
+  isEquicordCheckout,
+  localPlugins,
+  resolveEquicordDir,
+  runCommand
+} from '../cli/src/equicord.mjs';
 
-const run = (command, args, cwd = equicord) => execFileSync(command, args, { cwd, stdio: 'inherit', shell });
+const equicord = resolveEquicordDir({ env: process.env, cwd: process.cwd() });
 
 function selectedPlugins() {
-  const available = readdirSync(pluginsDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && existsSync(resolve(pluginsDir, entry.name, 'src')))
-    .map((entry) => entry.name);
+  const available = localPlugins();
   const requested = process.argv.slice(3);
-  const unknown = requested.filter((name) => !available.includes(name));
+  const unknown = requested.filter((name) => !available.has(name));
   if (unknown.length > 0) {
-    console.error(`Unknown plugin: ${unknown.join(', ')}. Available: ${available.join(', ')}.`);
+    console.error(`Unknown plugin: ${unknown.join(', ')}. Available: ${[...available.keys()].join(', ')}.`);
     process.exit(1);
   }
-  return requested.length > 0 ? requested : available;
+  return requested.length > 0 ? requested : [...available.keys()];
 }
 
 function setup() {
-  if (!existsSync(equicord)) run('git', ['clone', '--depth', '1', 'https://github.com/Equicord/Equicord', equicord], root);
-  run('pnpm', ['install', '--frozen-lockfile']);
+  if (!existsSync(equicord)) cloneEquicord(equicord, runCommand);
+  installEquicordDependencies(equicord, runCommand);
 }
 
 function sync() {
-  if (!existsSync(resolve(equicord, 'src', 'Vencord.ts'))) {
+  if (!isEquicordCheckout(equicord)) {
     console.error(`No Equicord checkout at ${equicord}. Run \`pnpm equicord:setup\` or set EQUICORD_DIR.`);
     process.exit(1);
   }
+  const available = localPlugins();
   const plugins = selectedPlugins();
   for (const name of plugins) {
-    const target = resolve(userplugins, name);
-    rmSync(target, { recursive: true, force: true });
-    cpSync(resolve(pluginsDir, name, 'src'), target, { recursive: true });
-    console.log(`Copied ${name} to ${target}`);
+    const plugin = available.get(name);
+    if (plugin) console.log(`Copied ${name} to ${copyLocalPlugin(equicord, plugin)}`);
   }
   return plugins;
 }
@@ -66,7 +68,7 @@ function check() {
   }
   if (status !== 0) console.warn('Equicord itself has type errors outside these plugins, ignoring them.');
   console.log(`Typecheck passed for ${plugins.join(', ')}.`);
-  run('pnpm', ['run', 'build']);
+  runCommand('pnpm', ['run', 'build'], equicord);
 }
 
 const commands = { setup, sync, check };

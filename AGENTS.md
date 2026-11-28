@@ -11,16 +11,18 @@ This repository is a **pnpm monorepo of Equicord userplugins**. Each folder in
 
 ### Common commands
 
-| Task                         | Command                                     |
-| ---------------------------- | ------------------------------------------- |
-| Install deps                 | `pnpm install --frozen-lockfile`            |
-| Lint                         | `pnpm run lint`                             |
-| Fix lint/format              | `pnpm run lint:fix`                         |
-| Unit tests (all plugins)     | `pnpm test`                                 |
-| Unit tests (one plugin)      | `pnpm test --project <folder>`              |
-| Standalone typecheck         | `pnpm run typecheck`                        |
-| Equicord typecheck and build | `pnpm equicord:check [folder...]`           |
-| New plugin                   | `pnpm new-plugin <camelCase> [description]` |
+| Task                         | Command                                            |
+| ---------------------------- | -------------------------------------------------- |
+| Install deps                 | `pnpm install --frozen-lockfile`                   |
+| Lint                         | `pnpm run lint`                                    |
+| Fix lint/format              | `pnpm run lint:fix`                                |
+| Unit tests (all plugins)     | `pnpm test`                                        |
+| Unit tests (one plugin)      | `pnpm test --project <folder>`                     |
+| Standalone typecheck         | `pnpm run typecheck`                               |
+| Equicord typecheck and build | `pnpm equicord:check [folder...]`                  |
+| Installer CLI                | `pnpm userplugins <list\|install\|update\|remove>` |
+| Installer CLI tests          | `pnpm test --project cli`                          |
+| New plugin                   | `pnpm new-plugin <camelCase> [description]`        |
 
 ### Layout
 
@@ -33,7 +35,11 @@ This repository is a **pnpm monorepo of Equicord userplugins**. Each folder in
 - `templates/plugin`: copied by `scripts/new-plugin.mjs`, with `__NAME__`,
   `__PASCAL__`, `__KEBAB__` and `__DESCRIPTION__` placeholders.
 - `scripts/equicord.mjs`: `setup`, `sync`, `check` against `.equicord/` or
-  `EQUICORD_DIR`.
+  `EQUICORD_DIR`. It imports its checkout helpers from `cli/src/equicord.mjs`.
+- `cli/`: the `pnpm userplugins` installer, a workspace package but not a
+  plugin. Plain `.mjs` with JSDoc types (checked by `tsc` with `checkJs`), and
+  no runtime dependencies: users run it right after cloning, and CI runs
+  `scripts/equicord.mjs` before `pnpm install`.
 
 ### Gotchas
 
@@ -46,6 +52,9 @@ This repository is a **pnpm monorepo of Equicord userplugins**. Each folder in
   prefix (`agentBridge@0.1.0`). The release workflow maps tags back to folders.
 - **`definePlugin({ name: '...' })` must be the first property, as a string
   literal**, and unique across Equicord. Equicord's build parses it.
+- **Only `plugins/*` are plugins.** `cli/` has no `bump` script and no release;
+  the release workflow rejects tags that don't match a `plugins/` folder. Scope
+  CLI commits as `feat(cli): ...`.
 - **Scope commits by plugin folder**, like `feat(agentBridge): ...`.
   cliff-jumper only counts commits that touch the plugin.
 - **Equicord's own style rules (4 spaces, double quotes) don't apply here.**

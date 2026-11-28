@@ -2,10 +2,10 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    projects: ['plugins/*'],
+    projects: ['plugins/*', 'cli'],
     coverage: {
       enabled: true,
-      include: ['plugins/*/src/**'],
+      include: ['plugins/*/src/**', 'cli/src/**'],
       reporter: ['text', 'lcov', 'cobertura']
     }
   }

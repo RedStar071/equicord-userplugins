@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { IpcMainInvokeEvent } from 'electron';
 
-import { startServer, stopServer } from '../src/native';
+import { clearLogs, getLogs, startServer, stopServer } from '../src/native';
 
 const TOKEN = 'a'.repeat(64);
 const MODERN = '2026-07-28';
@@ -65,8 +65,16 @@ beforeEach(async () => {
 
 afterEach(() => {
   stopServer();
+  clearLogs();
   vi.clearAllMocks();
 });
+
+/** Waits for request log lines, which the server writes when a response closes, and returns the last one. */
+async function requestLog(count = 1) {
+  const requests = () => getLogs().filter((e) => e.message.startsWith('POST '));
+  await vi.waitFor(() => expect(requests()).toHaveLength(count));
+  return requests().at(-1)!;
+}
 
 describe('startServer', () => {
   test('rejects invalid arguments', async () => {
@@ -232,5 +240,65 @@ describe('official MCP SDK client', () => {
     expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['get_context', 'send_message']);
     expect(await client.callTool({ name: 'get_context', arguments: {} })).toMatchObject({ isError: false });
     await client.close();
+  });
+});
+
+describe('logs', () => {
+  test('records a server that starts and stops', () => {
+    stopServer();
+    const messages = getLogs().map((e) => e.message);
+    expect(messages.some((m) => m.startsWith('Listening on http://127.0.0.1:'))).toBe(true);
+    expect(messages.at(-1)).toBe('Stopped.');
+  });
+
+  test('records why the server did not start', async () => {
+    await startServer(event, 80, TOKEN, TOOLS);
+    expect(getLogs().at(-1)).toMatchObject({ level: 'error', source: 'server', message: 'Did not start: Port must be between 1024 and 65535.' });
+  });
+
+  test('records the method, tool, argument keys, era, and status of a tool call', async () => {
+    await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_context', arguments: { channel_id: '1' } } });
+    expect(await requestLog()).toMatchObject({
+      level: 'info',
+      message: expect.stringMatching(/^POST tools\/call get_context \{channel_id\} \(legacy\) → 200 in \d+ ms$/)
+    });
+  });
+
+  test('marks modern requests', async () => {
+    await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: { _meta: META } }, modernHeaders('tools/list'));
+    expect((await requestLog()).message).toMatch(/^POST tools\/list \(modern\) → 200/);
+  });
+
+  test.each([
+    ['a bad token', { authorization: 'Bearer nope' }, '401', 'Missing or invalid bearer token.'],
+    ['a foreign origin', { origin: 'https://evil.example' }, '403', 'Origin not allowed.'],
+    ['an unsupported protocol version', { 'mcp-protocol-version': '1900-01-01' }, '400', 'Unsupported protocol version']
+  ])('logs a warning for %s', async (_, headers, status, reason) => {
+    await rpc({ jsonrpc: '2.0', id: 1, method: 'ping' }, headers);
+    const entry = await requestLog();
+    expect(entry.level).toBe('warn');
+    expect(entry.message).toContain(`→ ${status} in`);
+    expect(entry.message).toContain(reason);
+  });
+
+  test('logs a warning for malformed JSON', async () => {
+    await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}` }, body: '{nope' });
+    expect(await requestLog()).toMatchObject({ level: 'warn', message: expect.stringContaining('→ 400 in') });
+  });
+
+  test('never contains the token, the Authorization header, or argument values', async () => {
+    await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'send_message', arguments: { content: 'secret message body' } } });
+    await rpc({ jsonrpc: '2.0', id: 2, method: 'ping' }, { authorization: `Bearer ${'b'.repeat(64)}` });
+    await requestLog(2);
+    const text = JSON.stringify(getLogs());
+    expect(text).toContain('send_message');
+    for (const secret of [TOKEN, 'b'.repeat(64), 'Bearer', 'secret message body']) expect(text).not.toContain(secret);
+  });
+
+  test('clearLogs empties the buffer', async () => {
+    await rpc({ jsonrpc: '2.0', id: 1, method: 'ping' });
+    await requestLog();
+    clearLogs();
+    expect(getLogs()).toEqual([]);
   });
 });

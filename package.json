@@ -1,0 +1,66 @@
+{
+  "name": "equicord-userplugins",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Monorepo of Equicord userplugins by RedStar071.",
+  "keywords": [
+    "discord",
+    "equicord",
+    "userplugin",
+    "vencord"
+  ],
+  "homepage": "https://redstar071.dev",
+  "bugs": {
+    "url": "https://github.com/RedStar071/equicord-userplugins/issues"
+  },
+  "license": "GPL-3.0-or-later",
+  "author": {
+    "name": "RedStar071",
+    "email": "support@redstar071.dev",
+    "url": "https://redstar071.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RedStar071/equicord-userplugins.git"
+  },
+  "type": "module",
+  "scripts": {
+    "lint": "oxlint && oxfmt --check",
+    "lint:fix": "oxlint --fix && oxfmt",
+    "test": "vitest run",
+    "test:update": "vitest run -u",
+    "typecheck": "node scripts/typecheck.mjs",
+    "new-plugin": "node scripts/new-plugin.mjs",
+    "equicord:setup": "node scripts/equicord.mjs setup",
+    "equicord:sync": "node scripts/equicord.mjs sync",
+    "equicord:check": "node scripts/equicord.mjs check",
+    "prepare": "node .husky/install.mjs"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "~21.2.4",
+    "@commitlint/config-conventional": "~21.2.4",
+    "@favware/cliff-jumper": "^6.1.0",
+    "@types/node": "^24.0.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "husky": "^9.1.7",
+    "nano-staged": "^1.0.2",
+    "oxfmt": "^0.80.0",
+    "oxlint": "^1.95.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  },
+  "nano-staged": {
+    "*.{js,ts,tsx,cjs,mjs,cts,mts,json,jsonc,md,yml,yaml}": "oxfmt",
+    "*.{js,ts,tsx,cjs,mjs,cts,mts}": "oxlint --fix"
+  },
+  "commitlint": {
+    "extends": [
+      "@commitlint/config-conventional"
+    ]
+  },
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=12"
+  },
+  "packageManager": "pnpm@12.18.0"
+}

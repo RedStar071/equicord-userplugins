@@ -1,0 +1,7 @@
+packages:
+  - plugins/*
+shellEmulator: true
+dedupePeers: true
+minimumReleaseAge: 1440
+allowBuilds:
+  esbuild: true

@@ -1,0 +1,45 @@
+name: release
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  package:
+    name: 📦 Attach plugin archive
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-${{ github.event.release.id }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: 📦 Package plugin
+        id: package
+        # Tags look like agentBridge@0.1.0, the part before @ is the plugin folder
+        run: |
+          plugin="${TAG%@*}"
+          if [[ ! "$TAG" =~ ^[a-z][a-zA-Z0-9]*@[0-9] ]] || [[ ! -d "plugins/$plugin/src" ]]; then
+            echo "::error::Tag $TAG does not match a plugin in plugins/"
+            exit 1
+          fi
+          mkdir -p "out/$plugin"
+          cp -r "plugins/$plugin/src/." "out/$plugin/"
+          (cd out && zip -r "../$plugin.zip" "$plugin")
+          echo "archive=$plugin.zip" >> "$GITHUB_OUTPUT"
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+
+      - name: ⬆︎ Upload archive to the release
+        run: gh release upload "$TAG" "$ARCHIVE" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          ARCHIVE: ${{ steps.package.outputs.archive }}

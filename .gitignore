@@ -1,0 +1,14 @@
+node_modules
+.DS_Store
+dist
+*.log
+.oxlintcache
+coverage/
+test-report.junit.xml
+
+# Local Equicord checkout used by `pnpm equicord:check`
+.equicord/
+
+.pnpm-store/
+
+.claude/state

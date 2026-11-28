@@ -1,0 +1,13 @@
+{
+  "name": "@equicord-userplugins/__KEBAB__",
+  "version": "0.0.0",
+  "private": true,
+  "description": "__DESCRIPTION__",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "bump": "cliff-jumper",
+    "check-update": "cliff-jumper --dry-run"
+  }
+}

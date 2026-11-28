@@ -1,0 +1,11 @@
+name: __NAME__
+packagePath: .
+monoRepo: true
+commitMessageTemplate: 'chore(__NAME__): release {{new-version}}'
+tagTemplate: '{{name}}@{{new-version}}'
+identifierBase: false
+pushTag: true
+githubRelease: true
+githubReleaseLatest: false
+gitRepo: RedStar071/equicord-userplugins
+gitHostVariant: github

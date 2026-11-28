@@ -7,18 +7,13 @@
 import { Button } from '@components/Button';
 import { Paragraph } from '@components/Paragraph';
 import { copyWithToast } from '@utils/discord';
-import { Logger } from '@utils/Logger';
 import type { PluginNative } from '@utils/types';
 import { useEffect, useRef, useState } from '@webpack/common';
 
-import { createLog, formatEntry, formatLevel, formatSource, formatTime, type LogEntry, type LogLevel, mergeLogs } from './log';
+import { formatEntry, formatLevel, formatSource, formatTime, type LogEntry, type LogLevel, mergeLogs } from './log';
+import { pluginLog } from './pluginLog';
 
 const Native = VencordNative.pluginHelpers.AgentBridge as PluginNative<typeof import('./native')>;
-
-const logger = new Logger('AgentBridge');
-
-/** Renderer side log, mirrored to the DevTools console. See the privacy note in log.ts before adding a message. */
-export const pluginLog = createLog('plugin', { onAdd: (entry) => logger[entry.level](entry.message) });
 
 const LEVEL_COLOR: Record<LogLevel, string> = {
   info: 'var(--text-feedback-info, var(--text-link))',

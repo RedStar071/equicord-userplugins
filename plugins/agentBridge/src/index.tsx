@@ -13,7 +13,10 @@ import { Logger } from '@utils/Logger';
 import definePlugin, { OptionType, PluginNative } from '@utils/types';
 import { Alerts, showToast } from '@webpack/common';
 
-import { LogPanel, pluginLog } from './LogPanel';
+import { fluxHandlers, forgetModals } from './interactions';
+import { LogPanel } from './LogPanel';
+import { forgetMessages } from './messages';
+import { pluginLog } from './pluginLog';
 import { type Args, type Tool, ToolError, tools } from './tools';
 
 const PLUGIN_NAME = 'AgentBridge';
@@ -69,7 +72,7 @@ const settings = definePluginSettings({
   },
   allowActions: {
     type: OptionType.BOOLEAN,
-    description: 'Allow agents to send, react, edit, delete, and navigate. When off, only read tools work.',
+    description: 'Allow agents to send, react, edit, delete, navigate, run commands, and use buttons and forms. When off, only read tools work.',
     default: true
   },
   confirmActions: {
@@ -118,7 +121,7 @@ async function runTool(name: string, args: Args) {
     if (!tool) throw new ToolError(`Unknown tool ${name}.`);
     if (!tool.readOnly) {
       if (!settings.store.allowActions) throw new ToolError('The user has turned off agent actions. Only read tools are available.');
-      if (!(await confirmAction(tool, tool.confirm?.(args) ?? `${tool.title} with ${JSON.stringify(args)}`)))
+      if (!(await confirmAction(tool, (await tool.confirm?.(args)) ?? `${tool.title} with ${JSON.stringify(args)}`)))
         throw new ToolError('The user denied this action.');
     }
     const data = await tool.run(args);
@@ -244,6 +247,7 @@ export default definePlugin({
     </>
   ),
   runTool,
+  flux: fluxHandlers,
 
   start() {
     running = true;
@@ -258,5 +262,7 @@ export default definePlugin({
     webMcpController?.abort();
     webMcpController = undefined;
     sessionApproved = false;
+    forgetMessages();
+    forgetModals();
   }
 });

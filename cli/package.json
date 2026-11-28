@@ -1,0 +1,27 @@
+{
+  "name": "@equicord-userplugins/cli",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Installs, updates and removes the Equicord userplugins of this repository in an Equicord source checkout.",
+  "keywords": [
+    "cli",
+    "equicord",
+    "userplugin"
+  ],
+  "license": "GPL-3.0-or-later",
+  "bin": {
+    "equicord-userplugins": "./bin.mjs"
+  },
+  "files": [
+    "bin.mjs",
+    "src"
+  ],
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

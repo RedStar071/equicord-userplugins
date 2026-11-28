@@ -1,5 +1,7 @@
 packages:
   - plugins/*
+  # The installer CLI, kept out of plugins/ so release tooling and Equicord only see real plugins
+  - cli
 shellEmulator: true
 dedupePeers: true
 minimumReleaseAge: 1440

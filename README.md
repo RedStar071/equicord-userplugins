@@ -43,22 +43,50 @@ and each plugin goes in `src/userplugins`.
 > `userplugins/equicord-userplugins/plugins/agentBridge` is too deep and won't
 > load. Copy single plugin folders instead, as below.
 
-1. Download `<plugin>.zip` from the latest `<plugin>@*` release and extract it
-   into `Equicord/src/userplugins/`, or sync from a clone of this repository:
+The `userplugins` CLI in this repository does the copying, rebuilding and
+injecting for you. It needs Node.js 22 or later, Git and pnpm, and nothing else:
+it has no dependencies, so you don't even need `pnpm install` here.
 
-   ```sh
-   # macOS / Linux, every plugin or only the ones you name
-   EQUICORD_DIR=~/Equicord pnpm equicord:sync
-   EQUICORD_DIR=~/Equicord pnpm equicord:sync agentBridge
-   ```
+```sh
+git clone https://github.com/RedStar071/equicord-userplugins
+cd equicord-userplugins
 
-   ```powershell
-   # Windows PowerShell
-   $env:EQUICORD_DIR = "$HOME\Equicord"; pnpm equicord:sync
-   ```
+# First time: clone Equicord into .equicord/, install every released plugin,
+# build Equicord and patch Discord with it
+pnpm userplugins install --setup --inject
 
-2. Rebuild Equicord with `pnpm build` and restart Discord.
-3. Enable the plugin in Settings → Equicord → Plugins.
+# Already have an Equicord clone? Point at it and pick what to install
+pnpm userplugins install agentBridge --equicord-dir ~/Equicord --build
+```
+
+Then restart Discord and enable the plugin in Settings → Equicord → Plugins.
+
+| Task                                     | Command                                |
+| ---------------------------------------- | -------------------------------------- |
+| Show available and installed plugins     | `pnpm userplugins list`                |
+| Install plugins (all, or a pick)         | `pnpm userplugins install [plugin...]` |
+| Update installed plugins to new releases | `pnpm userplugins update [plugin...]`  |
+| Remove plugins                           | `pnpm userplugins remove <plugin...>`  |
+| Every option                             | `pnpm userplugins --help`              |
+
+- `--equicord-dir <path>` picks the Equicord clone. Without it the CLI uses
+  `EQUICORD_DIR`, else `.equicord/` in this repository.
+- `--source release` (the default) downloads `<plugin>.zip` from the latest
+  `<plugin>@*` release. `--source local` copies `plugins/<plugin>/src` from this
+  clone instead, which is how you try unreleased changes.
+- `--setup` clones Equicord and installs its dependencies when the checkout is
+  missing. `--build` runs Equicord's `pnpm build` afterwards, and `--inject`
+  also runs `pnpm inject`, Equicord's installer that patches your Discord
+  client.
+- `install` without names asks which plugins you want when it runs in a
+  terminal, and installs all of them with `--yes` or in scripts.
+- `remove` only deletes plugins that came from this repository and asks first
+  unless you pass `--yes`.
+- Set `GITHUB_TOKEN` if you hit the GitHub API rate limit.
+
+To install by hand instead, download `<plugin>.zip` from the latest `<plugin>@*`
+release, extract it into `Equicord/src/userplugins/`, then run `pnpm build` in
+Equicord and restart Discord.
 
 ## Development
 
@@ -70,6 +98,7 @@ plugins/<name>/     one plugin per folder, named like its Equicord userplugins f
   tests/            Vitest tests, Equicord aliases mocked in tests/mocks
   package.json      version, scripts and plugin only dependencies
   CHANGELOG.md      written by cliff-jumper on release
+cli/                `pnpm userplugins`, the installer CLI (not a plugin)
 templates/plugin/   what `pnpm new-plugin` copies
 scripts/            Equicord linking and scaffolding
 ```
@@ -86,10 +115,12 @@ nano-staged and commitlint.
 | Fix lint and formatting             | `pnpm run lint:fix`                    |
 | Unit tests for every plugin         | `pnpm test`                            |
 | Unit tests for one plugin           | `pnpm test --project agentBridge`      |
+| Unit tests for the installer CLI    | `pnpm test --project cli`              |
 | Standalone typecheck                | `pnpm run typecheck`                   |
 | Clone Equicord into `.equicord/`    | `pnpm equicord:setup`                  |
 | Copy plugins into Equicord          | `pnpm equicord:sync [plugin...]`       |
 | Typecheck and build inside Equicord | `pnpm equicord:check [plugin...]`      |
+| Install plugins as a user would     | `pnpm userplugins <command>`           |
 | Create a plugin                     | `pnpm new-plugin <name> [description]` |
 
 Plugins import Equicord aliases such as `@webpack/common` and `@utils/types`, so

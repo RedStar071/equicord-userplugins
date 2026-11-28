@@ -2,7 +2,7 @@
 // Tags and GitHub releases come later, from .github/workflows/release.yml once the pull request merges.
 // Usage: pnpm release [plugin...] [--dry-run] [--no-push]
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,14 +83,27 @@ const gitCliff = (plugin, args, env) =>
   );
 
 /**
+ * Runs cliff-jumper in the plugin folder. Its errors print the whole git-cliff command line, token included, so the
+ * output is captured and the token masked before anything is shown.
+ * @param {string} plugin
+ * @param {string[]} args
+ * @param {NodeJS.ProcessEnv} env
+ */
+function cliffJumper(plugin, args, env) {
+  const result = spawnSync(process.execPath, [CLIFF_JUMPER, ...CLIFF_JUMPER_FLAGS, ...args], { cwd: pluginDir(plugin), env, encoding: 'utf8' });
+  const token = env.GITHUB_TOKEN;
+  const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`.trim();
+  return { ok: result.status === 0, output: token ? output.replaceAll(token, '***') : output };
+}
+
+/**
  * @param {string} plugin
  * @param {NodeJS.ProcessEnv} env
  */
 function nextVersion(plugin, env) {
-  const result = spawnSync(process.execPath, [CLIFF_JUMPER, '--dry-run', ...CLIFF_JUMPER_FLAGS], { cwd: pluginDir(plugin), env, encoding: 'utf8' });
-  const output = `${result.stdout}\n${result.stderr}`;
-  const version = result.status === 0 ? parseBumpedVersion(output) : undefined;
-  if (!version) throw new CliError(`cliff-jumper --dry-run failed for ${plugin}:\n${output.trim()}`);
+  const { ok, output } = cliffJumper(plugin, ['--dry-run'], env);
+  const version = ok ? parseBumpedVersion(output) : undefined;
+  if (!version) throw new CliError(`cliff-jumper --dry-run failed for ${plugin}:\n${output}`);
   return version;
 }
 
@@ -107,7 +120,12 @@ function branchExists(branch) {
  */
 function bumpPlugin({ plugin, version: planned }, env) {
   const dir = pluginDir(plugin);
-  run(process.execPath, [CLIFF_JUMPER, ...CLIFF_JUMPER_FLAGS], { cwd: dir, env });
+  // With --skip-tag cliff-jumper doesn't create a missing changelog, and git-cliff can't prepend to one
+  const changelog = join(dir, 'CHANGELOG.md');
+  if (!existsSync(changelog)) writeFileSync(changelog, '');
+  const { ok, output } = cliffJumper(plugin, [], env);
+  if (!ok) throw new CliError(`cliff-jumper failed for ${plugin}:\n${output}`);
+  console.log(output);
 
   const manifest = readManifest(plugin);
   const version = String(manifest.version);

@@ -17,6 +17,7 @@
   - [Tools](#tools)
     - [Bot commands and components](#bot-commands-and-components)
   - [Settings](#settings)
+  - [Action safeguard](#action-safeguard)
   - [Security](#security)
   - [How it works](#how-it-works)
   - [Development](#development)
@@ -39,6 +40,8 @@ filling in their forms.
   `navigator.modelContext`) when the browser exposes it, so in-browser agents
   can use them on web Discord.
 - **Approvals**: every action opens a dialog in Discord before it runs.
+- **Safeguard**: fixed rate limits and a pause switch stop a runaway agent from
+  flooding channels in your name. See [Action safeguard](#action-safeguard).
 
 > [!WARNING]
 >
@@ -159,6 +162,56 @@ option names, never the values.
 | Register with WebMCP    | `true`  | Registers the tools when the browser supports it |
 | Allow actions           | `true`  | When off, only read tools work                   |
 | Ask before every action | `true`  | Shows Allow, Deny or Allow until restart         |
+| Pause agents            | `false` | Rejects every action, reads keep working         |
+| Max actions per minute  | `10`    | Sliding one minute window, `0` means no limit    |
+| Min action interval     | `2`     | Fixed gap in seconds between actions, `0` is off |
+
+## Action safeguard
+
+The safeguard protects your account from an agent that goes wrong: a loop that
+sends the same message again and again, or a burst of reactions. It is **not** a
+way to disguise automation. The limits are fixed numbers you set, with no random
+jitter, no simulated typing and no "human like" timing, and an agent that hits
+one gets a plain error saying so.
+
+> [!IMPORTANT]
+>
+> The safeguard does not make automating a user account compliant with Discord's
+> Terms of Service. It only limits the damage a misbehaving agent can do.
+
+Every action (any tool that isn't read only, including ones added later) goes
+through these checks, in order:
+
+1. **Pause agents.** While it is on, every action is rejected with an error.
+   Read tools keep working.
+2. **Max actions per minute.** At most this many actions in any sliding 60
+   second window. Over the limit, the action is rejected at once and the error
+   tells the agent how many seconds to wait. Nothing is queued.
+3. **Min action interval.** At least this many seconds between two actions. An
+   action that comes sooner waits out the rest of the gap, never longer than the
+   interval itself, and then continues. If another action is already waiting for
+   that slot, the new one is rejected instead of queued.
+4. **Approval.** The prompt, when **Ask before every action** is on.
+5. **The action.**
+
+An action counts toward the window once it is sent to Discord. A denied action,
+one the safeguard rejected, and one that failed its own checks before reaching
+Discord don't count.
+
+The interval is waited out before the approval prompt opens, and the time the
+prompt stays open counts toward the next gap. So when you click **Allow**, the
+action is sent right away. With approvals on, you set the pace yourself: two
+prompts allowed in the same second are sent in the same second.
+
+**Auto-pause.** When Discord answers an action with HTTP 429 (rate limited) or
+asks for a captcha, AgentBridge turns **Pause agents** on, shows a toast and
+logs an error saying why. The settings panel shows the reason at the top. It
+stays paused until you turn **Pause agents** off yourself. Some failures, such
+as a rate limited message send, may be handled by Discord's own client before
+AgentBridge sees them.
+
+Every block is logged in the settings panel with the tool name and the reason,
+never the message or other argument values.
 
 ## Security
 
@@ -175,14 +228,15 @@ option names, never the values.
 
 ```
 agent ──HTTP──▶ native.ts (Electron main) ──executeJavaScript──▶ runTool (Discord window)
-                                                                  ├─ approval dialog
+                                                                  ├─ safeguard and approval dialog
                                                                   └─ tools.ts → Discord stores and REST API
 ```
 
 `native.ts` hosts the MCP server in Electron's main process. A `tools/call` is
-forwarded to the Discord window, where `runTool` asks for approval, validates
-the arguments and runs the tool from `tools.ts`. WebMCP calls go straight to
-`runTool`, so both transports share the same tools and the same checks.
+forwarded to the Discord window, where `runTool` applies the safeguard, asks for
+approval, validates the arguments and runs the tool from `tools.ts`. WebMCP
+calls go straight to `runTool`, so both transports share the same tools and the
+same checks.
 
 Commands come from the client's own command index
 (`ApplicationCommandIndexStore`), which the plugin asks the client to fetch when

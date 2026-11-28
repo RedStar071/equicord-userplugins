@@ -19,6 +19,7 @@
   - [Security](#security)
   - [How it works](#how-it-works)
   - [Development](#development)
+  - [Support](#support)
   - [License](#license)
 
 ## Description
@@ -163,6 +164,10 @@ pnpm --filter @equicord-userplugins/agent-bridge bump  # release a new version
 
 `src/native.ts` and its tests also typecheck on their own with
 `pnpm --filter @equicord-userplugins/agent-bridge typecheck`.
+
+## Support
+
+AgentBridge is free. To support it, see [Sponsor](../../README.md#sponsor).
 
 ## License
 

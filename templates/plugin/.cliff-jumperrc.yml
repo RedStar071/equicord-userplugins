@@ -1,11 +1,12 @@
+# `pnpm release` runs cliff-jumper to bump package.json and write CHANGELOG.md, then commits on a release branch.
+# Tags and GitHub releases come from the release workflow after the pull request merges, so they stay off here.
 name: __NAME__
-packagePath: .
+packagePath: plugins/__NAME__
 monoRepo: true
-commitMessageTemplate: 'chore(__NAME__): release {{new-version}}'
 tagTemplate: '{{name}}@{{new-version}}'
 identifierBase: false
-pushTag: true
-githubRelease: true
-githubReleaseLatest: false
+skipTag: true
+pushTag: false
+githubRelease: false
 gitRepo: RedStar071/equicord-userplugins
 gitHostVariant: github

@@ -7,7 +7,6 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
-    "bump": "cliff-jumper",
-    "check-update": "cliff-jumper --dry-run"
+    "check-update": "node ../../scripts/release.mjs --dry-run __NAME__"
   }
 }

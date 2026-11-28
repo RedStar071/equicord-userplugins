@@ -29,6 +29,8 @@ of a pull request, end the pull request body with a disclosure line:
 > description>.
 ```
 
+- The [pull request template](.github/PULL_REQUEST_TEMPLATE.md) links this
+  policy and has this line in a comment.
 - Name each tool or agent you used, for example Claude Code or Codex.
 - If an AI tool wrote an issue or a comment for you, say so in one line.
 - Never remove a disclosure line another contributor left.

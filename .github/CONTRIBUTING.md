@@ -241,7 +241,8 @@ CI runs it on every push and every Monday, to catch Equicord API changes early.
 1. Fork the repository and create a branch from `main`
 2. Make your changes with clear, descriptive commits
 3. Push your branch and open a pull request
-   [here](https://github.com/RedStar071/equicord-userplugins/pulls)
+   [here](https://github.com/RedStar071/equicord-userplugins/pulls), then fill
+   in the [pull request template](#pr-descriptions)
 4. Make sure CI passes: lint, unit tests, Equicord typecheck and build, and
    zizmor. autofix.ci may push lint fixes and snapshot updates to your branch.
 5. Wait for review from the maintainer
@@ -274,11 +275,16 @@ Examples:
 
 ### PR descriptions
 
-If your pull request directly addresses an open issue, use the following inside
-your PR description:
+A new pull request starts from the
+[pull request template](./PULL_REQUEST_TEMPLATE.md). Keep its headings, tick the
+type of change, and write your text under each heading. Its HTML comments,
+including the checklist at the end, don't show in the rendered description.
+
+If your pull request directly addresses an open issue, use the following under
+**Linked issue**:
 
 ```text
-Fixes #123
+Closes #123
 ```
 
 This links the pull request to the issue and closes it when the pull request is

@@ -3,6 +3,10 @@
   <p align="center">
     <strong>A monorepo of Equicord userplugins by RedStar071</strong>
   </p>
+  <p align="center">
+    <a href="https://github.com/sponsors/RedStar071"><img src="https://img.shields.io/badge/Sponsor-GitHub-ea4aaa?logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub"></a>
+    <a href="https://ko-fi.com/RedStar071"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-Ko--fi-ff5e5b?logo=kofi&logoColor=white" alt="Buy me a coffee on Ko-fi"></a>
+  </p>
 </p>
 
 **Table of Contents**
@@ -15,6 +19,7 @@
     - [Commands](#commands)
     - [Creating a plugin](#creating-a-plugin)
     - [Releasing a plugin](#releasing-a-plugin)
+  - [Sponsor](#sponsor)
   - [License](#license)
 
 ## Plugins
@@ -116,6 +121,16 @@ pnpm --filter @equicord-userplugins/agent-bridge bump
 This bumps the version, updates the plugin `CHANGELOG.md`, and pushes a tag like
 `agentBridge@0.2.0` with a GitHub release. The release workflow then attaches
 `agentBridge.zip`, ready to extract into `userplugins`.
+
+## Sponsor
+
+These plugins are free, and I make them in my spare time. If they help you,
+support helps me keep them working as Discord and Equicord change.
+
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/RedStar071)
+[![Buy me a coffee on Ko-fi](https://img.shields.io/badge/Buy%20me%20a%20coffee-Ko--fi-ff5e5b?logo=kofi&logoColor=white)](https://ko-fi.com/RedStar071)
+[![Support on Patreon](https://img.shields.io/badge/Support-Patreon-f96854?logo=patreon&logoColor=white)](https://www.patreon.com/RedStar071)
+[![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-00457c?logo=paypal&logoColor=white)](https://donate.redstar071.dev/paypal)
 
 ## License
 

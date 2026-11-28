@@ -1,0 +1,24 @@
+{
+  "name": "@equicord-userplugins/agent-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lets AI agents use Discord as you through a local MCP server and WebMCP, with approval prompts for every action.",
+  "keywords": [
+    "agent",
+    "mcp",
+    "model-context-protocol",
+    "webmcp"
+  ],
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "bump": "cliff-jumper",
+    "check-update": "cliff-jumper --dry-run"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "electron": "^45.5.0"
+  }
+}
